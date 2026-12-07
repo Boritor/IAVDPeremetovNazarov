@@ -1,0 +1,389 @@
+// ****** *** *********************** *** *******;
+SET vCopyright  = 'Copyright $(yr)  A.Bolshakov & M.Buldakova';
+SET vAppName = 'IAVD_Assessment_v05';
+SET vAppVersion	= '0.03.07';
+// ****** *** *********************** *** *******;
+
+// =============================================================================
+// IAVD · контур B жизненного цикла ML (практики 3.6–3.8) · версия 3.07
+// Приложение: IAVD_Assessment.qvf
+// Данные: 
+// Qlik/Data/5/Parquet/Gen — 15 parquet витрин; 
+// Qlik/Data/2_5/Parquet/Gen — iavd_ml_dataset
+//
+// Модель: 15 таблиц, 163 поля, 0 петель, 0 synthetic
+//
+// Граф — дерево без циклов:
+//   DIM_Calendar — Дата — DIM_Cards — %CardKey — LinkCardModel — model — DIM_Models — model — FACT_ThresholdSweep
+//                                  |                        |
+//                                  |                        +— %CardModelKey — Score / Split / Shap / Log / Rec / Lag
+//                                  +— Verdict / y / is_labelled / Team / SampleSet
+//                                                              source_column → DIM_Features
+//   Ветка важности (изолирована): DIM_Features —source_column— FACT_Importance —Sample— DIM_Samples
+//   ImportanceModel не ассоциируется с DIM_Models: иначе петля через LinkCardModel.
+//
+// AutoNumber: значения назначаются в порядке чтения, поэтому допустима только полная загрузка данных (Reload).
+// =============================================================================
+
+// --- 0. Путь и переменные приложения -----------------------------------------
+// RootIAVD — каталог-РОДИТЕЛЬ каталога Qlik.
+LET vMarts = 'lib://RootIAVD/Qlik/Data/5/Parquet/Gen/';
+LET vSrcML = 'lib://RootIAVD/Qlik/Data/2_5/Parquet/Gen/';
+
+LET vTau = 0.019259;          // рабочий порог модели; слайдер на листе переопределяет
+
+
+// --- 1. Измерения ------------------------------------------------------------
+DIM_Cards:
+LOAD
+    AutoNumber(Text(EntityId), 'Card') AS %CardKey,        // технический ключ карточки (скрыт)
+    Text(EntityId)          AS EntityId,                   // ID карточки SOC, единственное место с текстовым ключом
+    Text(rule)              AS Rule,                       // правило корреляции SIEM
+    Text(host_target)       AS HostTarget,                 // хост цели
+    Text(host_attacker)     AS HostAttacker,               // хост атакующего
+    Text(criticality)       AS Criticality,                // критичность инцидента
+    Timestamp(created)      AS Created,                    // дата-время создания карточки
+    Date(Floor(card_date))  AS Дата,					// дата карточки CalDate → Дата (связь с DIM_Calendar)
+    Text(verdict)           AS Verdict,                    // вердикт аналитика SOAR
+    Num(y)                  AS y,                          // истинная метка: 1 инцидент, 0 легитимно, NULL без метки
+    Num(is_labelled)        AS is_labelled,                // 1 — вердикт есть; фильтр всех мер качества
+    Num(team)               AS Team,                       // номер набора практики 1–40 (320 карточек)
+    Text(sample_set)        AS SampleSet,                  // practice / control / other
+    Timestamp(label_known_at) AS label_known_at,           // когда появился вердикт (для decision_delay)
+    Num(len_cmdline)        AS len_cmdline,                // длина CMDLINE в символах (сам текст в приложение не едет)
+    Num(len_commands)       AS len_commands,               // длина JSON-поля «Команда»
+    Num(len_playbook)       AS len_playbook,               // длина «Рекомендации по плейбуку»
+    Num(len_description)    AS len_description,            // длина «Описание инцидента»
+    Num(len_comment)        AS len_comment,                // длина «Комментарий»
+    Num(len_object_links)   AS len_object_links            // длина JSON-поля objectLinks
+FROM [$(vMarts)dim_cards.parquet] (parquet);
+
+// Модель + метрики при τ (val/test/productive) одной строкой.
+DIM_Models:
+LOAD
+    Text(model)             AS model,                      // имя модели (ключ измерения)
+    Num(version)            AS version,                    // версия модели
+    Text(run_id)            AS run_id,                     // идентификатор прогона обучения
+    Text(dataset_id)        AS dataset_id,                 // датасет прогона
+    Text(features_id)       AS features_id,                // вектор признаков
+    Num(tau)                AS tau,                        // рабочий порог прогона (0,019259)
+    Text(split_scheme)      AS split_scheme,               // схема сплита: stratified / time
+    Num(seed)               AS seed,                       // seed сплита
+    Num(boundary_entity_id) AS boundary_entity_id,         // граница productive (max EntityId теста)
+    Timestamp(boundary_date) AS boundary_date,              // дата границы productive
+    Text(trained_at)        AS trained_at                  // дата-время обучения
+FROM [$(vMarts)dim_models.parquet] (parquet);
+
+LEFT JOIN (DIM_Models)
+LOAD
+    Text(model) AS model,                                  // ключ для join
+    Num(val_rows)          AS val_rows,                    // val: строк
+    Num(val_tp)            AS val_tp,                      // val: TP при τ
+    Num(val_fp)            AS val_fp,                      // val: FP при τ
+    Num(val_fn)            AS val_fn,                      // val: FN при τ
+    Num(val_tn)            AS val_tn,                      // val: TN при τ
+    Num(val_precision)     AS val_precision,               // val: Precision
+    Num(val_recall)        AS val_recall,                  // val: Recall
+    Num(val_f1)            AS val_f1,                      // val: F1
+    Num(val_f2)            AS val_f2,                      // val: F2
+    Num(val_roc_auc)       AS val_roc_auc,                 // val: ROC-AUC
+    Num(val_pr_auc)        AS val_pr_auc,                  // val: PR-AUC
+    Num(val_brier)         AS val_brier,                   // val: Brier (калибровка)
+    Num(val_ece)           AS val_ece,                     // val: ECE (калибровка)
+    Num(test_rows)         AS test_rows,                   // test: строк
+    Num(test_tp)           AS test_tp,                     // test: TP при τ
+    Num(test_fp)           AS test_fp,                     // test: FP при τ
+    Num(test_fn)           AS test_fn,                     // test: FN при τ
+    Num(test_tn)           AS test_tn,                     // test: TN при τ
+    Num(test_precision)    AS test_precision,              // test: Precision
+    Num(test_recall)       AS test_recall,                 // test: Recall
+    Num(test_f1)           AS test_f1,                     // test: F1
+    Num(test_f2)           AS test_f2,                     // test: F2
+    Num(test_roc_auc)      AS test_roc_auc,                // test: ROC-AUC
+    Num(test_pr_auc)       AS test_pr_auc,                 // test: PR-AUC
+    Num(test_brier)        AS test_brier,                  // test: Brier
+    Num(test_ece)          AS test_ece,                    // test: ECE
+    Num(productive_rows)       AS productive_rows,         // productive: размеченных строк
+    Num(productive_tp)         AS productive_tp,           // productive: TP при τ
+    Num(productive_fp)         AS productive_fp,           // productive: FP при τ
+    Num(productive_fn)         AS productive_fn,           // productive: FN при τ
+    Num(productive_tn)         AS productive_tn,           // productive: TN при τ
+    Num(productive_precision)  AS productive_precision,    // productive: Precision
+    Num(productive_recall)     AS productive_recall,       // productive: Recall
+    Num(productive_f1)         AS productive_f1,           // productive: F1
+    Num(productive_f2)         AS productive_f2,           // productive: F2
+    Num(productive_roc_auc)    AS productive_roc_auc,      // productive: ROC-AUC
+    Num(productive_pr_auc)     AS productive_pr_auc,       // productive: PR-AUC (дрейф)
+    Num(productive_brier)      AS productive_brier,        // productive: Brier
+    Num(productive_ece)        AS productive_ece           // productive: ECE
+FROM [$(vMarts)dim_model_metrics.parquet] (parquet);
+
+// Каталог признаков — только атрибуты. Меры важности - в таблицк FACT_Importance,
+DIM_Features:
+LOAD
+    Text(source_column) AS source_column,                  // имя признака в parquet (связь с FACT_Shap)
+    Text(kind)          AS kind,                           // тип признака: card / engineered
+    Text(card_field)    AS card_field,                     // исходное поле карточки до one-hot
+    Text([group])       AS FeatureGroup                    // группа признака для фильтра
+FROM [$(vMarts)dim_features.parquet] (parquet);
+
+// Важность по (модель, срез, признак). С карточным графом ветку связывает только source_column
+FACT_Importance:
+LOAD
+    Text(source_column) AS source_column,                  // ключ к DIM_Features и FACT_Shap
+    Text(sample)        AS Sample,                         // practice / control / test / productive
+    Text(model)         AS ImportanceModel,                // НЕ ассоциируется: защита от петли
+    Num(rank)           AS ImpRank,                        // место по |SHAP| внутри среза
+    Num(mean_abs_shap)  AS mean_abs_shap,                  // средний |SHAP| по срезу
+    Num(std_shap)       AS std_shap,                       // стандартное отклонение вклада
+    Num(mean_shap)      AS mean_shap,                      // средний вклад со знаком (логарифм шансов)
+    Num(mean_pos_shap)  AS mean_pos_shap,                  // средний вклад «к инциденту»
+    Num(mean_neg_shap)  AS mean_neg_shap,                  // средний вклад «к норме» (≤ 0)
+    Num(share_pos)      AS share_pos,                      // доля карточек с вкладом > 0
+    Num(share)          AS share                            // доля признака в Σ|SHAP| среза (Σ = 1)
+FROM [$(vMarts)fact_importance.parquet] (parquet);
+
+// Атрибуты срезов
+DIM_Samples:
+LOAD
+    Text(sample)             AS Sample,                    // ключ к FACT_Importance
+    Text(label)              AS SampleLabel,               // «Практика», «Тест», …
+    Text(role)               AS SampleRole,                // course / control / eval / prod
+    Num(cards_n)             AS SampleCards,               // карточек в срезе (320 / 80 / 3 173 / 20 584)
+    Num(labelled_n)          AS SampleLabelled,            // размеченных карточек
+    Num(has_recommendations) AS SampleHasRec,              // 1 — есть FACT_Recommendation (только prod)
+    Num(sort_order)          AS SampleOrder                // порядок на оси
+FROM [$(vMarts)dim_samples.parquet] (parquet);
+
+// Календарь приложения
+DIM_Calendar:
+LOAD
+    Дата,  				// календарная дата; ключ к DIM_Cards.Дата и dim_dateframe.Дата
+    "Номер недели",		// номер недели ISO
+    Год,				// календарный год
+    Месяц,				// номер месяца 1–12
+    МесяцГод,			// начало месяца (ключ сортировки)
+    День,				// день месяца
+    ДеньМесяц,			// дата в формате день-месяц
+    ДеньМесяц_Недели,	// день-месяц с номером недели
+    Дата_ДеньНедели,	// дата с днём недели
+    Квартал,			// номер квартала
+    НеделяГод,			// неделя года (YYYY-WW)
+    "Неделя Год",		// неделя года (подпись)
+    "День недели",		// день недели 1–7
+    "_180 дней",		// 1 — дата входит в окно 180 дней; иначе NULL
+    "_90 дней",			// 1 — дата входит в окно 90 дней; иначе NULL
+    "_30 дней",			// 1 — дата входит в окно 30 дней; иначе NULL
+    "_7 дней",			// 1 — дата входит в окно 7 дней; иначе NULL
+    "Тип дня"			// тип дня: 1 будни, 2 предвыходной, 3 праздничные будни, 4 выходные/праздники
+FROM [$(vMarts)dim_calendar.parquet] (parquet);
+
+// Периоды
+dim_dateframe:
+LOAD
+    Дата,  	// дата, входящая в окно
+    Период  // размер окна: 7 / 30 / 90 / 180 дней
+FROM [$(vMarts)dim_dateframe.parquet] (parquet);
+
+
+// --- 2. Мост «карточка ↔️ модель» ---------------------------------------------
+// Пары берутся из score (train/valid/test/productive) и shap (practice/control).
+LinkCardModel:
+LOAD DISTINCT
+    AutoNumber(Text(entity_id) & '|' & Text(model), 'CardModel') AS %CardModelKey, // ключ пары (скрыт)
+    AutoNumber(Text(entity_id), 'Card')                          AS %CardKey,      // ключ карточки (скрыт)
+    Text(model)                                                  AS model          // модель пары
+FROM [$(vMarts)fact_score.parquet] (parquet);
+
+LOAD DISTINCT
+    AutoNumber(Text(entity_id) & '|' & Text(model), 'CardModel') AS %CardModelKey, // ключ пары (скрыт)
+    AutoNumber(Text(entity_id), 'Card')                          AS %CardKey,      // ключ карточки (скрыт)
+    Text(model)                                                  AS model          // модель пары
+FROM [$(vMarts)fact_shap.parquet] (parquet);
+
+// --- 3. Кривая порога: отдельная ветка от DIM_Models (ключ model) -------------
+FACT_ThresholdSweep:
+LOAD
+    Text(model)    AS model,                               // модель (связь с DIM_Models)
+    Text(split)    AS SweepSplit,                          // срез: val / test / productive
+    Num(threshold) AS Threshold,                           // проверяемый порог τ
+    Num(tp)        AS SweepTP,                             // TP при этом пороге
+    Num(fp)        AS SweepFP,                             // FP при этом пороге
+    Num(fn)        AS SweepFN,                             // FN при этом пороге
+    Num(tn)        AS SweepTN,                             // TN при этом пороге
+    Num(precision) AS SweepPrecision,                      // Precision при пороге
+    Num(recall)    AS SweepRecall,                         // Recall при пороге
+    Num(f2)        AS SweepF2                              // F2 при пороге (β=2)
+FROM [$(vMarts)fact_threshold_sweep.parquet] (parquet);
+
+// --- 4. Факты «карточка ↔️ модель» ---------------------------------------------
+// Все факты несут только %CardModelKey: разделяют их измерения, а не ключи.
+FACT_Split:
+LOAD
+    AutoNumber(Text(entity_id) & '|' & Text(model), 'CardModel') AS %CardModelKey, // ключ пары
+    Text(split) AS split                                   // train / valid / test / productive
+FROM [$(vMarts)fact_split.parquet] (parquet);
+
+FACT_Score:
+LOAD
+    AutoNumber(Text(entity_id) & '|' & Text(model), 'CardModel') AS %CardModelKey, // ключ пары
+    Num(score)  AS score,                                  // вероятность инцидента 0…1
+    Num(y_pred) AS y_pred,                                 // решение при рабочем τ прогона
+    Num(base)   AS base,                                   // база TreeSHAP (логарифм шансов), одна на модель
+    Text(scale) AS scale                                   // шкала вкладов: логарифм шансов
+FROM [$(vMarts)fact_score.parquet] (parquet);
+
+// SHAP по 73 полям: 1 763 461 строка. source_column — единственная связь с DIM_Features.
+FACT_Shap:
+LOAD
+    AutoNumber(Text(entity_id) & '|' & Text(model), 'CardModel') AS %CardModelKey, // ключ пары
+    Text(source_column) AS source_column,                  // признак (связь с DIM_Features)
+    Text(split)         AS ShapSample,                     // sample: practice_320 / control_80 / test_3173 / productive_20584
+    Num(shap)           AS shap,                           // вклад признака (логарифм шансов)
+    Num(rank)           AS ShapRank,                       // место признака внутри карточки
+    Text(direction)     AS direction                       // знак вклада: up / down
+FROM [$(vMarts)fact_shap.parquet] (parquet);
+
+// Лог инференса: стадии замера; measure_mode = batch_throughput (батч 512 / строки).
+FACT_InferenceLog:
+LOAD
+    AutoNumber(Text(entity_id) & '|' & Text(model), 'CardModel') AS %CardModelKey, // ключ пары
+    Text(measure_mode)     AS measure_mode,                // single / batch_throughput
+    Num(construction_s)    AS construction_s,              // сборка признаков, с
+    Num(transformation_s)  AS transformation_s,            // препроцессинг, с
+    Num(inference_s)       AS inference_s,                 // скоринг модели, с
+    Num(explain_s)         AS explain_s,                   // расчёт SHAP, с
+    Num(latency_s)         AS latency_s,                   // полная задержка на карточку, с
+    Num(sla_s)             AS sla_s,                       // целевой SLA, с (2 с)
+    Num(is_within_sla)     AS is_within_sla,               // 1 — уложились в SLA
+    Text(score_origin)     AS score_origin,                // источник скора: model / cache
+    Timestamp(recommendation_available_at) AS RecommendationAt // когда рекомендация доступна
+FROM [$(vMarts)fact_inference_log.parquet] (parquet);
+
+// Рекомендация — то, что сервис инференса модели записал в карточку SOAR (3 вклада, 4 знака после запятой).
+FACT_Recommendation:
+LOAD
+    AutoNumber(Text(entity_id) & '|' & Text(model), 'CardModel') AS %CardModelKey, // ключ пары
+    Text(decision)             AS decision,                // решение: Инцидент / Легитимно (False Positive)
+    Num(score)                 AS recommendation_score,    // скор на момент рекомендации
+    Num(threshold)             AS recommendation_tau,      // порог на момент рекомендации
+    Text(top1_field)           AS top1_field,              // признак №1 по |SHAP|
+    Num(top1_value)            AS top1_value,              // вклад признака №1
+    Text(top2_field)           AS top2_field,              // признак №2 по |SHAP|
+    Num(top2_value)            AS top2_value,              // вклад признака №2
+    Text(top3_field)           AS top3_field,              // признак №3 по |SHAP|
+    Num(top3_value)            AS top3_value,              // вклад признака №3
+    Text(recommendation_text)  AS recommendation_text,     // текст рекомендации для аналитика
+    Text(model_version)        AS model_version            // версия модели в рекомендации
+FROM [$(vMarts)fact_recommendation.parquet] (parquet);
+
+// Задержки: от создания карточки до рекомендации и до вердикта аналитика.
+FACT_DecisionLag:
+LOAD
+    AutoNumber(Text(entity_id) & '|' & Text(model), 'CardModel') AS %CardModelKey, // ключ пары
+    Timestamp(card_created_at) AS card_created_at,         // когда создана карточка
+    Timestamp(label_known_at)  AS VerdictAt,               // когда появился вердикт
+    Num(decision_delay_s)      AS decision_delay_s,        // создание карточки → рекомендация, с
+    Num(lead_s)                AS lead_s                   // рекомендация → вердикт (может быть < 0)
+FROM [$(vMarts)fact_decision_lag.parquet] (parquet);
+
+// --- 5. Переменные приложения ------------------------------------------------
+// Первичные атрибуты карточки инцидента в SOAR SOC
+Left Join (DIM_Cards)
+DIM_SourceCards:
+LOAD
+    Text(EntityId)  as EntityId,	// ID карточки; ключ LEFT JOIN с DIM_Cards
+    "Дата создания",	  			// дата создания карточки (исходное поле)
+    Создан,				  			// дата-время создания карточки
+//     Дата,
+    Вердикт,			  			// итоговый вердикт аналитика; источник целевой переменной
+    "Дата закрытия (факт)",  		// фактическая дата закрытия
+    "Попытка эксплуатации",  		// флаг попытки эксплуатации
+    "Тип инцидента",	  			// тип инцидента по справочнику
+    "Список вредоносных команд",  	// JSON: обнаруженные вредоносные команды
+    Критичность,		  			// критичность по внутренней шкале
+    Ответственный,		  			// JSON: ответственный аналитик
+    "Пиктограмма IRP",	  			// категория карточки в IRP
+    "Прошлый ответственный",  		// JSON: предыдущий ответственный
+    "Типы угроз",		  			// JSON: типы вредоносных объектов
+    "Группа устранения",  			// группа реагирования
+    "Рекомендации по плейбуку",  	// текст рекомендаций плейбука
+    "Фаза реагирования",  			// фаза реагирования
+    Теги,				  			// JSON-метки детекции
+    "Источник инцидента",  			// источник инцидента
+    "Вендор из сием",	  			// вендор SIEM
+    Организация,		  			// организация
+    Наименование,		  			// наименование правила/источника
+    suser,				  			// учётная запись источника
+    "FilePath",			  			// JSON-массив путей файлов
+    "FileName", 		 			// JSON-массив имён файлов
+    "Путь родителя процесса",  		// JSON-пути родительских процессов
+    objectLinks,		  			// JSON-связи объектов
+    "Ответсвенный по РП",  			// ID ответственного по РП
+    "Принятые меры",	  			// принятые меры реагирования
+    objectValue,		  			// JSON-значения объекта
+    "Значение Атаки (группировка)", // JSON: агрегированные значения атаки
+    Решение,			  			// решение по карточке
+    Алерт,				  			// JSON: тексты исходных алертов
+    "Правило корреляции SIEM",  	// правило корреляции SIEM
+    "Критичность инцидента в источнике",  // критичность по шкале источника
+    "Полное имя",		  			// полное имя объекта/учётной записи
+    "Статус инцидента из SIEM",  	// статус инцидента в SIEM
+    "Значение Инцидента (группировка)",  			// JSON: агрегированные значения инцидента
+    "Значение Инцидента (группировка по типу)",  	// JSON: значения инцидента по типу
+    "Файловый ресурс",	  // JSON: файловые ресурсы события
+    "Имя файла-IRP",	  // имя файла из IRP
+    Команда,			  			// JSON: командные строки
+    CMDLINE,			  			// JSON: командные строки процесса
+    "Конвейер SIEM",	  // конвейер SIEM
+    "Описание инцидента", // полное описание инцидента
+    "Hostname Цели",	  // хост цели
+    categoryHigh,		  // категория высокого уровня
+    categoryLow,		  // категория нижнего уровня
+    categoryMain,		  // основная категория
+    commandName,		  			// JSON: имена утилит из команд
+    duser,				  // учётная запись назначения
+    object,				  // тип объекта события
+    object.name,		  // имя объекта события
+    "Привилегии аккаунта",// привилегии учётной записи
+    processName,		  			// JSON: имена процессов
+    "Имя родителя процесса",  		// JSON: имена родительских процессов
+    ProcessPath,		  			// JSON-пути процессов
+    "Hostname атакующего",  // хост атакующего
+    "Инцидент в Источнике", // JSON-ссылки на карточки источника
+    Комментарий,		  	// комментарий аналитика
+    Ошибки,				  	// ошибки обработки
+    "Ссылка в NAD (actual)",  	// ссылка на актуальный NAD
+    "Количество инцидентов",  	// число инцидентов в карточке (строка)
+    dst,				  		// IP/узел назначения (JSON)
+    src,				  		// IP/узел источника (JSON)
+    "Дата закрытия",	  		// дата закрытия карточки
+    "Время первого события",	  // время первого события
+    "Время последнего события",	  // время последнего события
+    "Дата создания в источнике",  // дата создания в источнике
+    "Дата изменения в источнике", // дата изменения в источнике
+    "Дата взятия в работу",		  // дата взятия в работу
+    "Время Решения",			  // время решения
+    Спам,						  // флаг спама
+    "Эскалировался на L2?",		  // флаг эскалации на L2
+    Пауза,						  // флаг паузы
+    "На мониторинг",			  // флаг мониторинга
+    Заблокировать,				  // флаг блокировки
+    "SLA просрочен (взятие в работу)",	  // флаг просрочки SLA взятия
+    "Проверка на FP выполнена",			  // флаг проверки FP
+    "Выполнено первичное сдерживание",	  // флаг первичного сдерживания
+    "Обогащение выполнено",				  // флаг обогащения
+    "Классификация выполнена",	  	// флаг классификации
+    "Успех brute force",		  	// флаг успешного brute force
+    "False Positive",			  	// поле, дублирующее логику цели; не использовать как признак
+    "Легитимность действия",	  	// флаг легитимности действия
+    "Открыт для редактирования",  	// флаг открытия на редактирование
+    "Белый список",			  		// флаг белого списка
+    "Ложное срабатывание",	  		// поле, дублирующее логику цели; не использовать как признак
+    "Инцидент был изменен",	  		// флаг изменения инцидента
+    "Время решения",		  		// время решения (строка)
+    "SLA по устранению Атаки",  	// SLA устранения атаки
+    "SLA по взятию в работу Атаки", // SLA взятия атаки в работу
+    "Период взятия в работу",  		// задержка до взятия в работу
+    "задержка перед автоназначением"// задержка перед автоназначением
+FROM [$(vSrcML)iavd_ml_dataset.parquet] (parquet);

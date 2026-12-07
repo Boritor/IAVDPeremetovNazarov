@@ -4,52 +4,67 @@
     "type": "split",
     "children": [
       {
-        "id": "717c630e3e4114c4",
+        "id": "65d73c7cd04aa503",
         "type": "tabs",
         "children": [
           {
-            "id": "42c4c211746ce983",
+            "id": "6cd29a2e0e11a463",
             "type": "leaf",
             "state": {
               "type": "markdown",
               "state": {
-                "file": "Практика 1/answers.md",
+                "file": "Практика 3/IAVD_3.7_BI_team/00_НАЧНИТЕ_ЗДЕСЬ.md",
                 "mode": "source",
                 "source": false
               },
               "icon": "lucide-file",
-              "title": "answers"
+              "title": "00_НАЧНИТЕ_ЗДЕСЬ"
             }
           },
           {
-            "id": "706f46fe87082502",
+            "id": "e7d54b157a1b1985",
             "type": "leaf",
             "state": {
               "type": "markdown",
               "state": {
-                "file": "Практика 1/iavd_eda_questions.md",
+                "file": "Практика 3/README.md",
                 "mode": "source",
                 "source": false
               },
               "icon": "lucide-file",
-              "title": "iavd_eda_questions"
+              "title": "README"
             }
           },
           {
-            "id": "17db389b216a1b66",
+            "id": "013c3cf9eba36aa9",
             "type": "leaf",
             "state": {
               "type": "markdown",
               "state": {
-                "file": "Практика 1/iavd_incidents_raw_field_dictionary.md",
+                "file": "Практика 3/IAVD_3.7_BI_team/docs/data_dictionary_3.7.md",
                 "mode": "source",
                 "source": false
               },
               "icon": "lucide-file",
-              "title": "iavd_incidents_raw_field_dictionary"
+              "title": "data_dictionary_3.7"
+            }
+          },
+          {
+            "id": "a9c92c06f247eec8",
+            "type": "leaf",
+            "state": {
+              "type": "markdown",
+              "state": {
+                "file": "Практика 3/IAVD_3.7_BI_team/docs/iavd_incidents_ml_field_dictionary.md",
+                "mode": "source",
+                "source": false
+              },
+              "icon": "lucide-file",
+              "title": "iavd_incidents_ml_field_dictionary"
             }
           }
-        ]
+        ],
+        "currentTab": 1
       }
     ],
     "direction": "vertical"
@@ -216,32 +231,42 @@
       "bases:Создать новую базу": false
     }
   },
-  "active": "42c4c211746ce983",
+  "active": "e7d54b157a1b1985",
   "lastOpenFiles": [
-    "Практика 1/SOC.qvf",
+    "Практика 3/SHAP.qvf",
+    "Практика 3/checks.md",
+    "Практика 3/README.md",
+    "Практика 3/screenshots/03-polya-i-vazhnost.jpg",
+    "Практика 3/screenshots/02-shap.jpg",
+    "Практика 3/screenshots/01-resheniya.jpg",
+    "Практика 3/IAVD_3.7_BI_team/docs/3.7_Методические_рекомендации.md",
+    "Практика 3/IAVD_3.7_BI_team/00_НАЧНИТЕ_ЗДЕСЬ.md",
+    "Практика 3/Практика 3 — SHAP, команда 14.qvf",
+    "Практика 3/screenshots",
+    "Практика 3/IAVD_3.7_BI_team/docs/data_dictionary_3.7.md",
+    "Практика 3/IAVD_3.7_BI_team/docs/iavd_incidents_ml_field_dictionary.md",
+    "Практика 2/README.md",
+    "Практика 2/Inference.qvf",
+    "Практика 2/BI-трек (практика)/Qlik/Png/IAVD_Assesment_View2.png",
+    "Практика 2/BI-трек (практика)/Qlik/Png/IAVD_Assesment_View1.png",
+    "Практика 2/BI-трек (практика)/Qlik/Png/IAVD_Assesment_Edit.png",
+    "Практика 2/BI-трек (практика)/Qlik/Png/IAVD_Assesment_DM.png",
+    "Практика 2/iavd_incidents_raw3_field_dictionary.md",
+    "Практика 2/MODEL_PREDICTIONS_target.parquet",
+    "Практика 2/iavd_incidents_raw3_target.parquet",
+    "Практика 2/dataframe.parquet",
+    "Практика 2/calendar.parquet",
+    "Практика 2/BI-трек (практика)/README.md",
+    "Практика 2/BI-трек (практика)/iavd_incidents_raw3_field_dictionary.md",
+    "Практика 1/answers.md",
+    "Описание заданий.md",
     "Практика 1/iavd_incidents_raw_field_dictionary.md",
     "Практика 1/iavd_eda_questions.md",
-    "Практика 1/answers.md",
-    "tmp/block2/verified.json",
-    "tmp/block2/verify.mjs",
-    "tmp/block2/format.mjs",
-    "tmp/block2/verification.json",
-    "tmp/block2/created-objects.json",
-    "tmp/block2/build.mjs",
-    "tmp/block2/analysis.json",
-    "tmp/block2/before.json",
-    "tmp/block2/read.mjs",
-    "tmp/block2/qix.mjs",
-    "Qlik/Sense/Extensions/Visualization-bundle/bundle/sn-org-chart/assets/preview.png",
-    "Qlik/Sense/Extensions/Visualization-bundle/bundle/sn-grid-chart/assets/grid-preview.png",
-    "Qlik/Sense/Extensions/Visualization-bundle/bundle/qlik-sankey-chart-ext/assets/sankey-preview.png",
-    "Qlik/Sense/Extensions/Visualization-bundle/bundle/qlik-funnel-chart-ext/assets/funnel-preview.png",
-    "Qlik/Sense/Extensions/Dashboard-bundle/bundle/qlik-on-demand-reporting/images/preview.png",
-    "Qlik/Sense/Extensions/Visualization-bundle/bundle/qlik-word-cloud/wordcloud.png",
-    "Qlik/Sense/Extensions/Visualization-bundle/bundle/qlik-variance-waterfall/qlik-variance-waterfall.png",
-    "Qlik/Sense/Extensions/Visualization-bundle/bundle/qlik-trellis-container/qlik-trellis-container.png",
-    "Qlik/Sense/Extensions/Visualization-bundle/bundle/qlik-smart-pivot/qlik-smart-pivot.png",
-    "Qlik/Sense/Extensions/Visualization-bundle/bundle/qlik-radar-chart/qlik-radar-chart.png",
+    "Практика 2/IAVD_Incidets_Review_v01.qvf",
+    "Практика 2/~$ференс модели.docx",
+    "Практика 2/Изображения/05 Порог и равные оценки.png",
+    "Практика 2/Изображения/04 Сравнение очередей.png",
+    "Практика 2/Изображения/03 Пропуски по месяцам.png",
     "Практика 1/qlik/START_HERE.md",
     "tmp/parquet_tools/pyarrow/tests/data/orc/README.md"
   ]
